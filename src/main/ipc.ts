@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { channelName, type StrideApi } from '@shared/api'
 import type { Db } from './db/client'
+import * as progress from './services/progress'
 import * as projects from './services/projects'
 import * as tags from './services/tags'
 import * as tasks from './services/tasks'
@@ -26,10 +27,24 @@ export function createHandlers(db: Db): StrideApi {
       get: h((id) => tasks.getTask(db, id)),
       list: h((filter) => tasks.listTasks(db, filter)),
       listUnscheduled: h(() => tasks.listUnscheduled(db)),
+      listScheduled: h((from, to) => tasks.listScheduled(db, from, to)),
+      listOverdue: h((today) => tasks.listOverdue(db, today)),
+      listRecurring: h((from, to) => tasks.listRecurring(db, from, to)),
+      listSubtasks: h((parentId) => tasks.listSubtasks(db, parentId)),
       create: h((input) => tasks.createTask(db, input)),
+      createSequence: h((input) => tasks.createSequence(db, input)),
       update: h((id, patch) => tasks.updateTask(db, id, patch)),
       delete: h((id) => tasks.deleteTask(db, id)),
-      reorderBacklog: h((ids) => tasks.reorderBacklog(db, ids))
+      reorderBacklog: h((ids) => tasks.reorderBacklog(db, ids)),
+      reorderDay: h((date, ids) => tasks.reorderDay(db, date, ids)),
+      move: h((input) => tasks.moveTask(db, input))
+    },
+    progress: {
+      list: h((taskId) => progress.listProgressLogs(db, taskId)),
+      add: h((input) => progress.addProgressLog(db, input)),
+      update: h((id, patch) => progress.updateProgressLog(db, id, patch)),
+      delete: h((id) => progress.deleteProgressLog(db, id)),
+      setCheckIn: h((taskId, date, done) => progress.setCheckIn(db, taskId, date, done))
     }
   }
 }

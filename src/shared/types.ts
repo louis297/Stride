@@ -50,6 +50,60 @@ export interface Task {
   updatedAt: string
   /** Tag ids attached to this task (from task_tags). */
   tagIds: string[]
+  /** Title of the parent task, for subtasks. */
+  parentTitle: string | null
+  /** Number of subtasks (any status). */
+  subtaskCount: number
+  /** Number of subtasks still `todo`. */
+  openSubtaskCount: number
+  /** Sum of all ProgressLog amounts (design 6); 0 without records. */
+  progressTotal: number
+}
+
+/** One progress record (design 3.4). Several per task and day are allowed. */
+export interface ProgressLog {
+  id: string
+  taskId: string
+  date: string
+  /** null = check-in only, no amount. */
+  amount: number | null
+  note: string | null
+  createdAt: string
+}
+
+export interface AddProgressInput {
+  taskId: string
+  date: string
+  amount?: number | null
+  note?: string | null
+}
+
+export interface UpdateProgressInput {
+  date?: string
+  amount?: number | null
+  note?: string | null
+}
+
+/** Result of adding or editing a record. */
+export interface ProgressWriteResult {
+  log: ProgressLog
+  /** The task after the write. */
+  task: Task
+  /**
+   * This write took an open task's progress from below its target to at or
+   * above it: ask "Mark task as done?" (design 6). Never completes by itself.
+   */
+  reachedTarget: boolean
+}
+
+/** A recurring task on one day of Today / Week (design 4.2, 4.3). */
+export interface RecurringItem {
+  date: string
+  task: Task
+  /** Number of ProgressLog records on that day (0 = not done). */
+  logCount: number
+  /** Sum of that day's amounts, or null if none (check-ins only or no records). */
+  amount: number | null
 }
 
 export interface CreateProjectInput {
@@ -80,11 +134,19 @@ export interface UpdateTagInput {
 export interface CreateTaskInput {
   title: string
   notes?: string | null
+  /** Ignored for subtasks: their project follows the parent. */
   projectId?: string | null
+  /** Create as a subtask of this (top-level) task. */
+  parentId?: string | null
   scheduledDate?: string | null
   tagIds?: string[]
   urgent?: boolean
   important?: boolean
+  /** Makes the task recurring (design 5). Not allowed for subtasks. */
+  recurrenceRule?: RecurrenceRule | null
+  hasProgress?: boolean
+  progressUnit?: string | null
+  progressTarget?: number | null
 }
 
 export interface UpdateTaskInput {
@@ -96,6 +158,49 @@ export interface UpdateTaskInput {
   urgent?: boolean
   important?: boolean
   status?: TaskStatus
+  /**
+   * Set a rule to make the task recurring (its date is cleared), or null to
+   * make it a normal task again (it goes to Unscheduled). Not for subtasks.
+   */
+  recurrenceRule?: RecurrenceRule | null
+  /** Turning progress off hides the panel but keeps the records. */
+  hasProgress?: boolean
+  progressUnit?: string | null
+  /** Positive number, or null for no target. */
+  progressTarget?: number | null
+  /**
+   * With `status: 'done'` on a task that has open subtasks: complete them too.
+   * Without it such an update is refused (design 7.1).
+   */
+  completeSubtasks?: boolean
+}
+
+/** "New sequence" dialog (design 7.2): creates ordinary tasks A_1 ... A_n. */
+export interface CreateSequenceInput {
+  name: string
+  count: number
+  startNumber?: number
+  /** Title template containing `{n}` and optionally `{name}`; default `{name}_{n}`. */
+  template?: string
+  zeroPad?: boolean
+  projectId?: string | null
+  tagIds?: string[]
+  /** Create the tasks as subtasks of this task. */
+  parentId?: string | null
+  /** Optional auto-scheduling; without it the tasks go to Unscheduled. */
+  schedule?: { startDate: string; everyDays: number; skipWeekends: boolean } | null
+}
+
+/** Move a task to a day (or back to the backlog) at a given position. */
+export interface MoveTaskInput {
+  id: string
+  /** Target day ("YYYY-MM-DD"), or null to unschedule (back to Unscheduled). */
+  date: string | null
+  /**
+   * Visible tasks of the target list (that day, or the backlog) in their new
+   * order, including `id`. Omit to append the task at the end.
+   */
+  orderedIds?: string[]
 }
 
 export interface TaskFilter {

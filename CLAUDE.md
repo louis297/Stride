@@ -84,13 +84,66 @@ on settle (data set is small and local; keep it simple unless it becomes a probl
 - Services use synchronous better-sqlite3 calls; use `db.transaction((tx) => ...)` for
   multi-step writes. The `Db` type accepts both a db and a transaction.
 - Ordering columns (`sort_order`, `day_order`, `backlog_order`) are REAL; new items are
-  appended with `max + 1`. Use `applySubsetOrder` (`src/shared/ordering.ts`) to reorder.
+  appended with `max + 1`. Use `applySubsetOrder` (`src/shared/ordering.ts`) to reorder;
+  `renumber` in `services/tasks.ts` applies it to a day or the backlog, so callers may
+  send just the visible (filtered) subset. `tasks.move` = reschedule + position in one
+  transaction (used by every cross-list drag).
+
+### Drag and drop
+
+- Single sortable list: `components/SortableTaskList.tsx` (Unscheduled page, grip handle).
+- Several lists with cross-list moves: `components/Board.tsx` (`Board` + `BoardList`),
+  used by Today and Week. It keeps the dropped layout in local state until the
+  `onMove` promise settles, so return the `mutateAsync` promise from `onMove`.
+  Containers listed in `sourceOnly` can be dragged out of but not into.
+- Pure date arithmetic lives in `src/shared/dates.ts` (UTC-based, DST-safe); renderer
+  display formatting in `renderer/src/lib/date.ts`.
 
 ### Visibility rules already implemented
 
 - Tasks of deleted projects never appear anywhere.
 - Unscheduled = `todo`, no date, not recurring, project is null or active (§4.4).
+- Today / Week day lists (`listScheduled`) = `todo` + `done`, not recurring, project null
+  or active. Overdue (`isOverdue` in `src/shared/tasks.ts`, `listOverdue`) = `todo`, not
+  recurring, date before today. "Today" comes from the renderer (`useToday()`), never
+  from the main process.
 - A subtask's `project_id` follows its parent; changing the parent's project cascades.
+- Subtasks are shown standalone (with a "Parent ›" prefix) everywhere except the project
+  page, which nests them under the parent (`subtasksByParent` in `views/TaskGroups.tsx`).
+
+### Subtasks and sequences (M3)
+
+- One level only; enforced in `createTask`. Sibling order = creation order
+  (`created_at`, then `backlog_order`); there is no subtask sort column.
+- Parent/child rule (design §7.1) is the pure `syncedParentStatus` in
+  `src/shared/tasks.ts`; `syncParentStatus` in `services/tasks.ts` applies it after a
+  subtask is created, changes status or is deleted. Completing a parent with open
+  subtasks requires `completeSubtasks: true`; the renderer asks first via
+  `useToggleDone` (`lib/tasks.ts`) + `CompleteParentModal`. Use `useToggleDone` for
+  every task checkbox.
+- `Task` carries computed `parentTitle`, `subtaskCount`, `openSubtaskCount` (filled in
+  `hydrate`); service functions must return hydrated tasks.
+- Sequence naming / scheduling are pure functions in `src/shared/sequence.ts`, shared by
+  `createSequence` and the dialog's live preview (`components/SequenceModal.tsx`,
+  opened with `useUi().openSequenceDialog(defaults)`).
+
+### Recurrence and progress (M4)
+
+- A recurring task is one row; `isRecurring` is derived from `recurrenceRule` (the API
+  only takes `recurrenceRule`: a rule turns recurrence on and clears the date, `null`
+  turns it off and appends the task to Unscheduled). Recurring tasks never have a date.
+- Rule logic is pure in `src/shared/recurrence.ts` (`normalizeRule`, `occursOn`,
+  `occurrencesBetween`, `recurringDayState`). `tasks.listRecurring(from, to)` expands
+  rules into per-day `RecurringItem`s with that day's log count / amount (open tasks
+  on every rule day; done ones only on days with records).
+- ProgressLog CRUD + daily check-ins live in `services/progress.ts` (`progress.*` API).
+  `Task.progressTotal` is filled in `hydrate`. Writes return `reachedTarget`; the
+  renderer's `useAddProgress` / `useUpdateProgress` (`lib/progress.ts`) then open
+  `MarkDoneModal`. Estimated completion is the pure `estimateCompletion` in
+  `src/shared/progress.ts`.
+- UI: `RecurringEntry` (Today group / top of Week columns, not draggable), `QuickLog`
+  popover (stops pointer/click propagation so cards don't drag or open), and the
+  `RecurrenceEditor` / `ProgressPanel` sections of `TaskDetail`.
 
 ## Testing
 
@@ -98,8 +151,9 @@ on settle (data set is small and local; keep it simple unless it becomes a probl
   load in both Node and Electron, so **no native rebuild** is needed for either.
 - Service tests use `memoryDb()` from `src/main/test/db.ts` (in-memory DB + real
   migrations). Test business rules at the service level, not through IPC.
-- Design-mandated tests: `occursOn`/`occurrencesBetween` (§5.1), sequence naming and
-  scheduling (§7.2), every branch of project complete/delete (§7.3, §7.4).
+- Design-mandated tests: `occursOn`/`occurrencesBetween` (§5.1,
+  `shared/recurrence.test.ts`), sequence naming and scheduling (§7.2), every branch of
+  project complete/delete (§7.3, §7.4).
 
 ## Gotchas
 
@@ -125,15 +179,15 @@ on settle (data set is small and local; keep it simple unless it becomes a probl
 | | Scope | Status |
 |---|---|---|
 | M1 | Skeleton, DB/migrations, IPC, sidebar, project/tag/task CRUD, Unscheduled | ✅ done |
-| M2 | Today & Week views, drag scheduling/reordering, overdue | todo |
-| M3 | Subtasks (one level), parent/child rules, sequence dialog | todo |
-| M4 | ProgressLog, progress panel, recurrence rules + Today/Week display | todo |
+| M2 | Today & Week views, drag scheduling/reordering, overdue | ✅ done |
+| M3 | Subtasks (one level), parent/child rules, sequence dialog | ✅ done |
+| M4 | ProgressLog, progress panel, recurrence rules + Today/Week display | ✅ done |
 | M5 | Matrix view, project complete/delete flows | todo |
 | M6 | Import/export, auto-backup, shortcuts, settings, packaging | todo |
 
-Deliberate M1 limitations (to be replaced later):
-- Today / Week / Matrix are placeholders (`views/PlaceholderView.tsx`).
+Deliberate limitations (to be replaced later):
+- Matrix is a placeholder (`views/PlaceholderView.tsx`).
+- Week start is fixed to Monday until settings (M6).
 - Deleting a project with open tasks is refused (`{ ok: false, openTaskCount }`); the
   archive/complete-remaining flow is M5. Project completion UI is M5.
-- No subtask UI yet; project/tag pages list top-level tasks only.
 - `electron-builder.yml` exists but packaging hasn't been exercised (M6).

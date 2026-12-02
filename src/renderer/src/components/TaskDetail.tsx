@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Anchor,
   Button,
   Checkbox,
   Drawer,
@@ -18,9 +19,12 @@ import { IconTrash, IconX } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import type { Task, UpdateTaskInput } from '@shared/types'
 import { api, useApiMutation, useTask } from '../lib/api'
-import { todayIso } from '../lib/date'
 import { useLookups } from '../lib/lookups'
-import { useUi } from '../store/ui'
+import { useToggleDone } from '../lib/tasks'
+import { useToday, useUi } from '../store/ui'
+import { ProgressPanel } from './ProgressPanel'
+import { RecurrenceEditor } from './RecurrenceEditor'
+import { SubtaskList } from './SubtaskList'
 
 /** Side drawer for viewing and editing the selected task. */
 export function TaskDetail() {
@@ -47,6 +51,9 @@ function TaskForm({ task, onDeleted }: { task: Task; onDeleted(): void }) {
   const [title, setTitle] = useState(task.title)
   const [notes, setNotes] = useState(task.notes ?? '')
   const [confirmDelete, confirmDeleteCtl] = useDisclosure(false)
+  const today = useToday()
+  const openTask = useUi((s) => s.openTask)
+  const toggleDone = useToggleDone(task)
 
   // Keep local text fields in sync when the task changes elsewhere.
   useEffect(() => setTitle(task.title), [task.title])
@@ -78,7 +85,7 @@ function TaskForm({ task, onDeleted }: { task: Task; onDeleted(): void }) {
           aria-label="Done"
           checked={task.status === 'done'}
           disabled={task.status === 'archived'}
-          onChange={(e) => update.mutate({ status: e.currentTarget.checked ? 'done' : 'todo' })}
+          onChange={(e) => toggleDone(e.currentTarget.checked)}
         />
         <TextInput
           style={{ flex: 1 }}
@@ -92,6 +99,14 @@ function TaskForm({ task, onDeleted }: { task: Task; onDeleted(): void }) {
       {task.status === 'archived' && (
         <Text size="sm" c="dimmed">
           This task is archived.
+        </Text>
+      )}
+      {task.parentId && (
+        <Text size="sm" c="dimmed">
+          Subtask of{' '}
+          <Anchor component="button" size="sm" onClick={() => openTask(task.parentId!)}>
+            {task.parentTitle ?? 'parent task'}
+          </Anchor>
         </Text>
       )}
 
@@ -121,27 +136,33 @@ function TaskForm({ task, onDeleted }: { task: Task; onDeleted(): void }) {
         onChange={(tagIds) => update.mutate({ tagIds })}
       />
 
-      <Group align="flex-end" gap="xs" wrap="nowrap">
-        <TextInput
-          style={{ flex: 1 }}
-          label="Date"
-          type="date"
-          value={task.scheduledDate ?? ''}
-          onChange={(e) => update.mutate({ scheduledDate: e.currentTarget.value || null })}
-        />
-        <Button variant="default" onClick={() => update.mutate({ scheduledDate: todayIso() })}>
-          Today
-        </Button>
-        <ActionIcon
-          variant="default"
-          size="lg"
-          aria-label="Clear date"
-          disabled={!task.scheduledDate}
-          onClick={() => update.mutate({ scheduledDate: null })}
-        >
-          <IconX size={16} />
-        </ActionIcon>
-      </Group>
+      {/* Recurring tasks have no date: their rule places them (design 5). */}
+      {!task.isRecurring && (
+        <Group align="flex-end" gap="xs" wrap="nowrap">
+          <TextInput
+            style={{ flex: 1 }}
+            label="Date"
+            type="date"
+            value={task.scheduledDate ?? ''}
+            onChange={(e) => update.mutate({ scheduledDate: e.currentTarget.value || null })}
+          />
+          <Button variant="default" onClick={() => update.mutate({ scheduledDate: today })}>
+            Today
+          </Button>
+          <ActionIcon
+            variant="default"
+            size="lg"
+            aria-label="Clear date"
+            disabled={!task.scheduledDate}
+            onClick={() => update.mutate({ scheduledDate: null })}
+          >
+            <IconX size={16} />
+          </ActionIcon>
+        </Group>
+      )}
+
+      {/* Subtasks cannot be recurring (design 3.3). */}
+      {!isSubtask && <RecurrenceEditor task={task} update={update.mutate} />}
 
       <Group>
         <Switch
@@ -166,6 +187,10 @@ function TaskForm({ task, onDeleted }: { task: Task; onDeleted(): void }) {
         onBlur={saveNotes}
       />
 
+      {!isSubtask && <SubtaskList parent={task} />}
+
+      <ProgressPanel task={task} update={update.mutate} />
+
       <Group justify="flex-end" mt="md">
         <Button
           color="red"
@@ -179,7 +204,11 @@ function TaskForm({ task, onDeleted }: { task: Task; onDeleted(): void }) {
 
       <Modal opened={confirmDelete} onClose={confirmDeleteCtl.close} title="Delete task?" centered>
         <Text size="sm">
-          “{task.title}” will be deleted together with its subtasks and progress records.
+          “{task.title}” will be deleted together with
+          {task.subtaskCount > 0
+            ? ` its ${task.subtaskCount} subtask${task.subtaskCount === 1 ? '' : 's'} and`
+            : ' its'}{' '}
+          progress records.
         </Text>
         <Group justify="flex-end" mt="lg">
           <Button variant="default" onClick={confirmDeleteCtl.close}>

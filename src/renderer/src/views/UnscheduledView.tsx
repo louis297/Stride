@@ -1,5 +1,6 @@
-import { Center, SegmentedControl, Stack, Text, Title } from '@mantine/core'
+import { Button, Center, SegmentedControl, Stack, Text, Title } from '@mantine/core'
 import { useLocalStorage } from '@mantine/hooks'
+import { IconListNumbers } from '@tabler/icons-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { applySubsetOrder } from '@shared/ordering'
 import type { Task } from '@shared/types'
@@ -8,6 +9,7 @@ import { QuickAddTask } from '../components/QuickAddTask'
 import { SortableTaskList } from '../components/SortableTaskList'
 import { api, keys, useApiMutation, useUnscheduled } from '../lib/api'
 import { useLookups } from '../lib/lookups'
+import { useUi } from '../store/ui'
 
 type Layout = 'flat' | 'grouped'
 
@@ -15,6 +17,7 @@ export function UnscheduledView() {
   const { data: tasks = [], isLoading } = useUnscheduled()
   const { projects } = useLookups()
   const queryClient = useQueryClient()
+  const openSequenceDialog = useUi((s) => s.openSequenceDialog)
   const [layout, setLayout] = useLocalStorage<Layout>({
     key: 'stride.unscheduled.layout',
     defaultValue: 'flat'
@@ -48,15 +51,24 @@ export function UnscheduledView() {
       <PageHeader
         title="Unscheduled"
         actions={
-          <SegmentedControl
-            size="xs"
-            value={layout}
-            onChange={(v) => setLayout(v as Layout)}
-            data={[
-              { value: 'flat', label: 'Flat' },
-              { value: 'grouped', label: 'By project' }
-            ]}
-          />
+          <>
+            <SegmentedControl
+              size="xs"
+              value={layout}
+              onChange={(v) => setLayout(v as Layout)}
+              data={[
+                { value: 'flat', label: 'Flat' },
+                { value: 'grouped', label: 'By project' }
+              ]}
+            />
+            <Button
+              variant="default"
+              leftSection={<IconListNumbers size={16} />}
+              onClick={() => openSequenceDialog()}
+            >
+              New sequence
+            </Button>
+          </>
         }
       />
       <QuickAddTask withProjectPicker />

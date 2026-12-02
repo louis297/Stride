@@ -1,19 +1,20 @@
 import { Badge, Button, Group, Modal, Stack, Text } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
-import { IconPencil, IconTrash } from '@tabler/icons-react'
+import { IconListNumbers, IconPencil, IconTrash } from '@tabler/icons-react'
 import { NameColorModal } from '../components/NameColorModal'
 import { PageHeader } from '../components/PageHeader'
 import { QuickAddTask } from '../components/QuickAddTask'
 import { api, useApiMutation, useTasks } from '../lib/api'
 import { useLookups } from '../lib/lookups'
 import { useUi } from '../store/ui'
-import { TaskGroups, groupByStatus } from './TaskGroups'
+import { TaskGroups, groupByStatus, subtasksByParent } from './TaskGroups'
 
 export function ProjectView({ projectId }: { projectId: string }) {
   const { projectById } = useLookups()
   const project = projectById.get(projectId)
   const navigate = useUi((s) => s.navigate)
+  const openSequenceDialog = useUi((s) => s.openSequenceDialog)
   const { data: tasks = [] } = useTasks({ projectId })
   const [editing, editCtl] = useDisclosure(false)
   const [confirmDelete, deleteCtl] = useDisclosure(false)
@@ -38,8 +39,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
   if (!project) return <Text c="dimmed">Project not found.</Text>
 
-  // Subtasks are shown under their parent from M3 on; list top-level tasks only.
+  // Subtasks fold out under their parent (design 4.6).
   const topLevel = tasks.filter((t) => !t.parentId)
+  const subtasksOf = subtasksByParent(tasks)
 
   return (
     <Stack>
@@ -52,6 +54,15 @@ export function ProjectView({ projectId }: { projectId: string }) {
         }
         actions={
           <>
+            {project.status === 'active' && (
+              <Button
+                variant="default"
+                leftSection={<IconListNumbers size={16} />}
+                onClick={() => openSequenceDialog({ projectId })}
+              >
+                New sequence
+              </Button>
+            )}
             <Button variant="default" leftSection={<IconPencil size={16} />} onClick={editCtl.open}>
               Edit
             </Button>
@@ -67,7 +78,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
         }
       />
       {project.status === 'active' && <QuickAddTask defaults={{ projectId }} />}
-      <TaskGroups groups={groupByStatus(topLevel)} hideProject />
+      <TaskGroups groups={groupByStatus(topLevel)} subtasksOf={subtasksOf} hideProject />
 
       <NameColorModal
         opened={editing}

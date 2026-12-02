@@ -14,7 +14,12 @@ export const keys = {
   tags: ['tags'] as const,
   task: (id: string) => ['tasks', 'one', id] as const,
   tasks: (filter: TaskFilter) => ['tasks', 'list', filter] as const,
-  unscheduled: ['tasks', 'unscheduled'] as const
+  unscheduled: ['tasks', 'unscheduled'] as const,
+  scheduled: (from: string, to: string) => ['tasks', 'scheduled', from, to] as const,
+  overdue: (today: string) => ['tasks', 'overdue', today] as const,
+  subtasks: (parentId: string) => ['tasks', 'subtasks', parentId] as const,
+  recurring: (from: string, to: string) => ['tasks', 'recurring', from, to] as const,
+  progress: (taskId: string) => ['progress', taskId] as const
 }
 
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects.list })
@@ -29,6 +34,20 @@ export const useTasks = (filter: TaskFilter) =>
   useQuery({ queryKey: keys.tasks(filter), queryFn: () => api.tasks.list(filter) })
 export const useUnscheduled = () =>
   useQuery({ queryKey: keys.unscheduled, queryFn: api.tasks.listUnscheduled })
+export const useScheduled = (from: string, to: string) =>
+  useQuery({ queryKey: keys.scheduled(from, to), queryFn: () => api.tasks.listScheduled(from, to) })
+export const useOverdue = (today: string) =>
+  useQuery({ queryKey: keys.overdue(today), queryFn: () => api.tasks.listOverdue(today) })
+export const useRecurring = (from: string, to: string) =>
+  useQuery({ queryKey: keys.recurring(from, to), queryFn: () => api.tasks.listRecurring(from, to) })
+export const useProgressLogs = (taskId: string) =>
+  useQuery({ queryKey: keys.progress(taskId), queryFn: () => api.progress.list(taskId) })
+export const useSubtasks = (parentId: string | null) =>
+  useQuery({
+    queryKey: keys.subtasks(parentId ?? ''),
+    queryFn: () => api.tasks.listSubtasks(parentId!),
+    enabled: parentId != null
+  })
 
 /** Strip Electron's "Error invoking remote method ..." prefix from IPC errors. */
 export function errorMessage(error: unknown): string {
