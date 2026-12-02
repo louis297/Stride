@@ -99,3 +99,9 @@ export const progressLogs = sqliteTable(
   },
   (t) => [index('progress_logs_task_date_idx').on(t.taskId, t.date)]
 )
+
+/** App settings as key -> JSON value (see services/settings.ts for keys and defaults). */
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).notNull()
+})

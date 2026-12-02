@@ -19,6 +19,7 @@ import {
   IconInbox,
   IconLayoutGrid,
   IconPlus,
+  IconSettings,
   IconSun,
   IconTag
 } from '@tabler/icons-react'
@@ -153,6 +154,9 @@ export function Sidebar() {
           )}
         </Stack>
       </ScrollArea>
+      <Box pt={4} style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}>
+        <Item route={{ kind: 'settings' }} label="Settings" icon={<IconSettings size={18} />} />
+      </Box>
 
       <NameColorModal
         opened={projectModal}

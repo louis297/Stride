@@ -21,6 +21,7 @@ decision log (section 10).
 npm run dev          # electron-vite dev server + Electron (HMR for renderer)
 npm run build        # typecheck + production build into out/
 npm start            # run the production build (electron-vite preview)
+npm run dist         # build + package installers into release/ (see docs/release.md)
 npm test             # vitest (service + pure-function tests)
 npm run typecheck    # tsc for node (main/preload/shared) and web (renderer) projects
 npm run db:generate  # drizzle-kit: create a migration after editing src/main/db/schema.ts
@@ -145,6 +146,41 @@ on settle (data set is small and local; keep it simple unless it becomes a probl
   popover (stops pointer/click propagation so cards don't drag or open), and the
   `RecurrenceEditor` / `ProgressPanel` sections of `TaskDetail`.
 
+### Matrix and project lifecycle (M5)
+
+- Quadrant logic is pure in `src/shared/matrix.ts` (`quadrantOf`, `quadrantFlags`).
+  `tasks.listMatrix()` = open tasks (incl. subtasks and recurring), project null or
+  active; quadrants have no manual order (decision 36). `views/MatrixView.tsx` uses
+  plain dnd-kit draggables/droppables (not `Board`) and keeps a dropped task in its new
+  quadrant until the `tasks.update` settles.
+- Week and Matrix share the project/tag filter: `lib/filter.ts` (`matchesFilter`,
+  `filterDefaults`) + `components/TaskFilters.tsx`; each view keeps its own filter in
+  `useUi`. `components/InlineQuickAdd.tsx` is the small add box of columns/quadrants.
+- `projects.complete(id, { remaining })` / `projects.delete(id, { remaining })` return
+  `{ ok: false, openTaskCount }` while `todo` tasks remain and no action is given
+  (design 7.3 / 7.4); `projects.reopen`. "Move remaining" moves whole subtask families
+  (decision 38). Tasks can't be put into a completed project (`assertProjectAssignable`).
+  Dialogs: `components/ProjectLifecycleModals.tsx`, opened from `ProjectView`.
+
+### Settings, data and shortcuts (M6)
+
+- Settings: `settings` table (key -> JSON), `services/settings.ts` (`getSettings` falls
+  back to defaults, `updateSettings` validates). Renderer reads them with `useSettings()`;
+  week start via `useWeekStart()` (not in `useUi`). Page: `views/SettingsView.tsx`.
+- Export / import: pure DB logic in `services/data.ts` (`exportData`, `parseExport`
+  validation, `importData` = replace everything in one transaction with deferred FKs).
+  Native dialogs and files live in `src/main/dataFiles.ts`, shared by the app menu
+  (`src/main/menu.ts`) and the `data.*` API. `ipc.ts` takes these Electron-bound parts as
+  `HostApi` from `index.ts`. After a successful import the renderer reloads the window.
+  If you add a table or column, update `ExportData` / `SHAPES` in `services/data.ts`
+  (and bump `EXPORT_FORMAT` if old files can no longer be imported as-is).
+- Backups: `src/main/backup.ts` (`VACUUM INTO`, newest 10 kept), run from `openDb`'s
+  `beforeMigrate` hook at startup and before each import. Folder: `<userData>/backups`.
+- Shortcuts: `lib/shortcuts.ts` (`SHORTCUT_GROUPS` is the displayed list — keep it in
+  sync), global bindings in `lib/hotkeys.ts`, view-specific ones (Week arrows / T / N,
+  Matrix N) in the views. Wrap single-key handlers in `outsideDialogs`. The page's main
+  add box is marked with `data-quick-add`.
+
 ## Testing
 
 - `src/**/*.test.ts`, run under plain Node. better-sqlite3 13 ships N-API prebuilds that
@@ -153,7 +189,7 @@ on settle (data set is small and local; keep it simple unless it becomes a probl
   migrations). Test business rules at the service level, not through IPC.
 - Design-mandated tests: `occursOn`/`occurrencesBetween` (§5.1,
   `shared/recurrence.test.ts`), sequence naming and scheduling (§7.2), every branch of
-  project complete/delete (§7.3, §7.4).
+  project complete/delete (§7.3, §7.4; `services/projects.test.ts`).
 
 ## Gotchas
 
@@ -182,12 +218,8 @@ on settle (data set is small and local; keep it simple unless it becomes a probl
 | M2 | Today & Week views, drag scheduling/reordering, overdue | ✅ done |
 | M3 | Subtasks (one level), parent/child rules, sequence dialog | ✅ done |
 | M4 | ProgressLog, progress panel, recurrence rules + Today/Week display | ✅ done |
-| M5 | Matrix view, project complete/delete flows | todo |
-| M6 | Import/export, auto-backup, shortcuts, settings, packaging | todo |
+| M5 | Matrix view, project complete/delete flows | ✅ done |
+| M6 | Import/export, auto-backup, shortcuts, settings, packaging | ✅ done |
 
-Deliberate limitations (to be replaced later):
-- Matrix is a placeholder (`views/PlaceholderView.tsx`).
-- Week start is fixed to Monday until settings (M6).
-- Deleting a project with open tasks is refused (`{ ok: false, openTaskCount }`); the
-  archive/complete-remaining flow is M5. Project completion UI is M5.
-- `electron-builder.yml` exists but packaging hasn't been exercised (M6).
+Packaging: `npm run dist` → `release/` (AppImage verified on Linux; Windows / macOS
+untested). Release steps: `docs/release.md`.

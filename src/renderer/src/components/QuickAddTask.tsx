@@ -40,6 +40,7 @@ export function QuickAddTask({ defaults = {}, withProjectPicker }: Props) {
       <TextInput
         style={{ flex: 1 }}
         placeholder="Add a task…"
+        data-quick-add
         value={title}
         onChange={(e) => setTitle(e.currentTarget.value)}
       />

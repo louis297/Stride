@@ -1,8 +1,10 @@
-# Packaging config (installers are milestone M6; not exercised yet).
+# Packaging config. See docs/release.md for the release steps.
 appId: app.stride.desktop
 productName: Stride
+artifactName: ${productName}-${version}-${arch}.${ext}
 directories:
   output: release
+  buildResources: build # icon.png (1024x1024) lives here
 files:
   - out/**
   - package.json
@@ -12,9 +14,22 @@ extraResources:
     to: drizzle
 asarUnpack:
   - '**/node_modules/better-sqlite3/**'
+# better-sqlite3 ships N-API prebuilds that load in Electron as-is; no rebuild needed.
+# Consequence: build each platform's package on that platform (see docs/release.md).
+npmRebuild: false
+# Releases are uploaded by hand with `gh release`; never publish from electron-builder.
+publish: null
 linux:
   target: AppImage
+  category: Office
+  icon: build/icon.png
+  executableName: stride
+  syncDesktopName: true # desktop entry = package.json desktopName, so windows match it
 win:
   target: nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
 mac:
   target: dmg
+  category: public.app-category.productivity

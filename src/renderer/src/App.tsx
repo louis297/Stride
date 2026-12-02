@@ -3,11 +3,14 @@ import { useEffect } from 'react'
 import { CompleteParentModal } from './components/CompleteParentModal'
 import { MarkDoneModal } from './components/MarkDoneModal'
 import { SequenceModal } from './components/SequenceModal'
+import { ShortcutsModal } from './components/ShortcutsModal'
 import { Sidebar } from './components/Sidebar'
 import { TaskDetail } from './components/TaskDetail'
+import { useGlobalHotkeys } from './lib/hotkeys'
 import { useUi, type Route } from './store/ui'
-import { PlaceholderView } from './views/PlaceholderView'
+import { MatrixView } from './views/MatrixView'
 import { ProjectView } from './views/ProjectView'
+import { SettingsView } from './views/SettingsView'
 import { TagView } from './views/TagView'
 import { TodayView } from './views/TodayView'
 import { UnscheduledView } from './views/UnscheduledView'
@@ -20,13 +23,15 @@ function View({ route }: { route: Route }) {
     case 'week':
       return <WeekView />
     case 'matrix':
-      return <PlaceholderView title="Matrix" note="The Eisenhower matrix is coming soon." />
+      return <MatrixView />
     case 'unscheduled':
       return <UnscheduledView />
     case 'project':
       return <ProjectView key={route.id} projectId={route.id} />
     case 'tag':
       return <TagView key={route.id} tagId={route.id} />
+    case 'settings':
+      return <SettingsView />
   }
 }
 
@@ -46,8 +51,9 @@ function useTodayTicker() {
 export function App() {
   const route = useUi((s) => s.route)
   useTodayTicker()
-  // The Week view uses the full width and manages its own scrolling.
-  const fullWidth = route.kind === 'week'
+  useGlobalHotkeys()
+  // Week and Matrix use the full width and manage their own scrolling.
+  const fullWidth = route.kind === 'week' || route.kind === 'matrix'
   return (
     <AppShell navbar={{ width: 240, breakpoint: 0 }} padding={0}>
       <AppShell.Navbar p="xs">
@@ -68,6 +74,7 @@ export function App() {
       <SequenceModal />
       <MarkDoneModal />
       <CompleteParentModal />
+      <ShortcutsModal />
     </AppShell>
   )
 }

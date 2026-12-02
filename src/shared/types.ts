@@ -116,9 +116,36 @@ export interface UpdateProjectInput {
   color?: string | null
 }
 
+/**
+ * What to do with a project's open (`todo`) tasks when completing it (design 7.3).
+ * `move` sends them, with their subtasks, to another active project or to no
+ * project (`projectId: null`).
+ */
+export type CompleteProjectRemaining =
+  | { action: 'archive' }
+  | { action: 'move'; projectId: string | null }
+
+export interface CompleteProjectOptions {
+  /** Required when the project still has open tasks; otherwise ignored. */
+  remaining?: CompleteProjectRemaining
+}
+
+export type CompleteProjectResult =
+  | { ok: true; project: Project }
+  /** Refused: the project has open tasks and no `remaining` action was given. */
+  | { ok: false; openTaskCount: number }
+
+/** What to do with a project's open tasks when deleting it (design 7.4). */
+export type DeleteProjectRemaining = 'archive' | 'complete'
+
+export interface DeleteProjectOptions {
+  /** Required when the project still has open tasks; otherwise ignored. */
+  remaining?: DeleteProjectRemaining
+}
+
 export type DeleteProjectResult =
   | { ok: true }
-  /** Project still has open tasks; resolution flow arrives in M5. */
+  /** Refused: the project has open tasks and no `remaining` action was given. */
   | { ok: false; openTaskCount: number }
 
 export interface CreateTagInput {
@@ -206,4 +233,43 @@ export interface MoveTaskInput {
 export interface TaskFilter {
   projectId?: string
   tagId?: string
+}
+
+/** User settings (design 9 M6). Stored per key in the `settings` table. */
+export interface Settings {
+  /** First day of the Week view: 1 = Monday, 7 = Sunday (decision 4). */
+  weekStart: 1 | 7
+}
+
+export type UpdateSettingsInput = Partial<Settings>
+
+/** Paths and version shown on the Settings page. */
+export interface AppInfo {
+  version: string
+  /** Folder holding stride.db. */
+  dataDir: string
+  /** Folder holding the automatic backups. */
+  backupDir: string
+}
+
+/** Number of rows per table, as written by an export or read by an import. */
+export interface DataCounts {
+  projects: number
+  tags: number
+  tasks: number
+  progressLogs: number
+}
+
+/** Result of "Export JSON"; null from the API when the save dialog was cancelled. */
+export interface ExportResult {
+  path: string
+  counts: DataCounts
+}
+
+/** Result of "Import JSON"; null from the API when the user cancelled. */
+export interface ImportResult {
+  path: string
+  counts: DataCounts
+  /** Backup of the replaced data, taken just before the import. */
+  backupPath: string
 }

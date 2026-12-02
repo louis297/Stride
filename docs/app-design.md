@@ -319,3 +319,16 @@
 | 33 | 达到目标时的提示 | 新增或编辑记录使 `todo` 任务的总量从低于目标变为达到目标时，服务返回 `reachedTarget`，界面弹出 "Mark task as done?"；若有未完成 subtask，转到 7.1 的确认弹窗 |
 | 34 | 进度记录的校验 | 数量必须为正数；只有开启进度的任务能记数量；`amount = null` 的记录允许用于开启进度或重复任务。关闭进度只隐藏面板，单位、目标和记录都保留 |
 | 35 | 项目页 / 标签页中的重复任务 | 未完成的重复任务单独成组 "Recurring"，不混入 Scheduled / Unscheduled |
+| 36 | 矩阵显示哪些任务 | 所有 `todo` 任务，包括 subtask（带 "Parent ›" 前缀）和重复任务（卡片上显示重复图标）；无项目或项目为 active。象限内没有手动排序：有日期的按日期（同一天按 `day_order`）在前，其余按 `backlog_order`。每个象限可快速添加任务（继承该象限的 urgent / important 和当前过滤条件）。矩阵的过滤条件与周视图分开保存 |
+| 37 | 完成没有未完成任务的项目 | 直接完成，不再确认（可以用 Reopen 撤销） |
+| 38 | "Move remaining tasks" 的范围 | 目标为其他 active 项目或无项目。subtask 的项目跟随父任务，所以按「家族」移动：移动父任务时带上它的所有 subtask，未完成的 subtask 会带上它的父任务和兄弟任务；状态不变。已结束的其他任务留在已完成项目中 |
+| 39 | 已完成项目能否加任务 | 不能：新建任务或把任务改到已完成项目都被服务层拒绝，需先 Reopen。项目页中已有任务仍可编辑。Reopen 不改变任务状态（已归档的保持归档） |
+| 40 | 删除项目的细节 | active 和已完成的项目都可删除；归档 / 完成作用于该项目所有 `todo` 任务（含 subtask），服务层重新统计数量，界面以服务层结果为准 |
+| 41 | 过滤条件失效 | 周视图 / 矩阵过滤中选中的项目被完成或删除、标签被删除时，自动清除该过滤 |
+| 42 | 设置的存储与入口 | 新增 `settings` 表（key → JSON 值），缺失或非法的值回退到默认值。v1 只有「一周起始日」（周一 / 周日，只影响周视图）。设置页 (Settings) 放在侧边栏底部 |
+| 43 | 导出格式 | `{ app: "stride", format: 1, exportedAt, data: { projects, tags, tasks, taskTags, progressLogs, settings } }`，字段与数据库列一致；全量导出，包括软删除的项目 |
+| 44 | 导入方式 | 整体替换，不合并。先校验（文件类型、格式版本、字段类型、状态枚举、重复规则），确认框显示文件中的数量；导入前自动备份当前数据库；单个事务、外键在提交时检查，任何错误都不改动数据；成功后界面整体重新加载 |
+| 45 | 自动备份 | 每次启动、执行迁移之前用 `VACUUM INTO` 写入 `userData/backups/stride-<UTC 时间>.db`（包含 WAL 中的数据）；导入前也备份一份（后缀 `-pre-import`）；两者合计保留最新 10 份。全新的空数据库不备份；备份失败只记录日志，不阻止启动。还原为手动操作（退出后用备份文件替换 `stride.db`），见 `docs/release.md` |
+| 46 | 「菜单」的形式 | 应用菜单 File › Export JSON… / Import JSON… / Open Backups Folder（Windows / Linux 上菜单栏自动隐藏，按 Alt 显示）；设置页提供同样的操作。对话框均为系统原生对话框 |
+| 47 | 快捷键 | `Ctrl/⌘+1…4` 切换 Today / Week / Unscheduled / Matrix，`Ctrl/⌘+,` 设置，`N` 新建任务（聚焦当前视图的添加框；周视图打开今天这一列的添加框，矩阵打开 Unclassified 的添加框），周视图 `←` / `→` 切换周、`T` 回到本周，`?` 快捷键列表，`Ctrl/⌘+Shift+E` 导出。单键快捷键在输入框中或有对话框打开时不生效 |
+| 48 | 打包 | electron-builder：Linux AppImage、Windows NSIS、macOS DMG；图标 `build/icon.png`。`npmRebuild: false`（better-sqlite3 的 N-API 预编译包可直接在 Electron 中加载），因此每个平台的安装包要在该平台上打。不签名、不自动更新，发布步骤见 `docs/release.md` |

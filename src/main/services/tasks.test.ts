@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDb, type Db } from '../db/client'
 import { projects, taskTags, tasks } from '../db/schema'
 import { MIGRATIONS, memoryDb } from '../test/db'
-import { createProject, listProjects } from './projects'
+import { completeProject, createProject, deleteProject, listProjects } from './projects'
 import { createTag } from './tags'
 import {
   createSequence,
   createTask,
   deleteTask,
   getTask,
+  listMatrix,
   listOverdue,
   listScheduled,
   listSubtasks,
@@ -623,5 +624,60 @@ describe('progress settings (design 6)', () => {
   it('subtasks can track progress', () => {
     const parent = createTask(db, { title: 'Parent' })
     expect(createTask(db, { title: 'Sub', parentId: parent.id, hasProgress: true }).hasProgress).toBe(true)
+  })
+})
+
+describe('matrix list (design 4.5)', () => {
+  it('lists open tasks only, including subtasks and recurring tasks', () => {
+    const open = createTask(db, { title: 'open', urgent: true })
+    const parent = createTask(db, { title: 'parent' })
+    const sub = createTask(db, { title: 'sub', parentId: parent.id, important: true })
+    const recurring = createTask(db, {
+      title: 'recurring',
+      recurrenceRule: { type: 'daily', start: '2026-12-01' }
+    })
+    const done = createTask(db, { title: 'done' })
+    updateTask(db, done.id, { status: 'done' })
+    const archived = createTask(db, { title: 'archived' })
+    updateTask(db, archived.id, { status: 'archived' })
+
+    const ids = listMatrix(db).map((t) => t.id)
+    expect(ids.sort()).toEqual([open.id, parent.id, sub.id, recurring.id].sort())
+    const listedSub = listMatrix(db).find((t) => t.id === sub.id)!
+    expect(listedSub).toMatchObject({ parentTitle: 'parent', important: true, urgent: false })
+  })
+
+  it('hides tasks of completed and deleted projects', () => {
+    const active = createProject(db, { name: 'Active' })
+    const completed = createProject(db, { name: 'Completed' })
+    const deleted = createProject(db, { name: 'Deleted' })
+    createTask(db, { title: 'a', projectId: active.id })
+    const c = createTask(db, { title: 'c', projectId: completed.id })
+    const d = createTask(db, { title: 'd', projectId: deleted.id })
+    updateTask(db, c.id, { status: 'done' })
+    updateTask(db, d.id, { status: 'done' })
+    completeProject(db, completed.id)
+    deleteProject(db, deleted.id)
+    // Reopened tasks of finished projects still stay out of the matrix.
+    updateTask(db, c.id, { status: 'todo' })
+    updateTask(db, d.id, { status: 'todo' })
+    expect(titles(listMatrix(db))).toEqual(['a'])
+  })
+
+  it('orders dated tasks by date first, then the rest in backlog order', () => {
+    createTask(db, { title: 'undated 1' })
+    createTask(db, { title: 'late', scheduledDate: '2026-12-10' })
+    createTask(db, { title: 'undated 2' })
+    createTask(db, { title: 'early', scheduledDate: '2026-12-03' })
+    expect(titles(listMatrix(db))).toEqual(['early', 'late', 'undated 1', 'undated 2'])
+  })
+
+  it('moves a task between quadrants by updating urgent / important', () => {
+    const t = createTask(db, { title: 't' })
+    expect(t).toMatchObject({ urgent: false, important: false })
+    expect(updateTask(db, t.id, { urgent: true, important: true })).toMatchObject({
+      urgent: true,
+      important: true
+    })
   })
 })

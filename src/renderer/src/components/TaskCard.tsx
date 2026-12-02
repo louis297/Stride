@@ -1,5 +1,5 @@
 import { Checkbox, ColorSwatch, Group, Paper, Text } from '@mantine/core'
-import { IconAlertTriangle, IconStar } from '@tabler/icons-react'
+import { IconAlertTriangle, IconRepeat, IconStar } from '@tabler/icons-react'
 import { isOverdue } from '@shared/tasks'
 import type { Task } from '@shared/types'
 import { useLookups } from '../lib/lookups'
@@ -9,7 +9,7 @@ import { ProgressInfo } from './ProgressInfo'
 import { QuickLog } from './QuickLog'
 import { SubtaskBadge } from './SubtaskBadge'
 
-/** Compact task card for the Week view columns and its Unscheduled panel. */
+/** Compact task card for the Week view columns, its Unscheduled panel and the Matrix. */
 export function TaskCard({ task }: { task: Task }) {
   const { projectById } = useLookups()
   const today = useToday()
@@ -67,9 +67,10 @@ export function TaskCard({ task }: { task: Task }) {
               {task.status === 'todo' && <QuickLog task={task} date={today} size="xs" />}
             </Group>
           )}
-          {(project || task.important || task.urgent || task.subtaskCount > 0) && (
+          {(project || task.important || task.urgent || task.isRecurring || task.subtaskCount > 0) && (
             <Group gap={4} mt={4} wrap="nowrap">
               <SubtaskBadge task={task} compact />
+              {task.isRecurring && <IconRepeat size={12} color="var(--mantine-color-dimmed)" />}
               {task.important && <IconStar size={12} color="var(--mantine-color-yellow-6)" />}
               {task.urgent && <IconAlertTriangle size={12} color="var(--mantine-color-red-6)" />}
               {project && (

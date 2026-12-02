@@ -1,7 +1,10 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, Menu, shell } from 'electron'
+import { backupDatabase, hasTables } from './backup'
+import { appInfo, exportToFile, importFromFile, openBackupFolder, type DataContext } from './dataFiles'
 import { openDb } from './db/client'
 import { registerIpc } from './ipc'
+import { buildMenu } from './menu'
 
 // Keep development data separate from real data. STRIDE_USER_DATA overrides both.
 if (process.env['STRIDE_USER_DATA']) {
@@ -50,10 +53,31 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  const dbPath = join(app.getPath('userData'), 'stride.db')
-  const { db, close } = openDb(dbPath, migrationsFolder())
-  registerIpc(db)
+  const dataDir = app.getPath('userData')
+  const backupDir = join(dataDir, 'backups')
+  const { db, sqlite, close } = openDb(join(dataDir, 'stride.db'), migrationsFolder(), {
+    // Startup backup (design 8), taken before migrations so a bad one can be undone.
+    beforeMigrate: (raw) => {
+      if (!hasTables(raw)) return
+      try {
+        backupDatabase(raw, backupDir)
+      } catch (error) {
+        console.error('Startup backup failed:', error)
+      }
+    }
+  })
   app.on('will-quit', close)
+
+  const ctx: DataContext = { db, sqlite, dataDir, backupDir }
+  registerIpc(db, {
+    data: {
+      export: async () => exportToFile(ctx, BrowserWindow.getFocusedWindow()),
+      import: async () => importFromFile(ctx, BrowserWindow.getFocusedWindow()),
+      openBackupFolder: () => openBackupFolder(ctx)
+    },
+    app: { info: async () => appInfo(ctx) }
+  })
+  Menu.setApplicationMenu(buildMenu(ctx))
 
   createWindow()
   app.on('activate', () => {

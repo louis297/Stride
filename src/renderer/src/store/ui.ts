@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import type { WeekStart } from '@shared/dates'
 import type { Task } from '@shared/types'
 import { todayIso } from '../lib/date'
+import { NO_FILTER, type TaskViewFilter } from '../lib/filter'
 
 export type Route =
   | { kind: 'today' }
@@ -10,12 +10,7 @@ export type Route =
   | { kind: 'matrix' }
   | { kind: 'project'; id: string }
   | { kind: 'tag'; id: string }
-
-/** Project / tag filter of the Week view (design 4.3). `projectId: 'none'` = no project. */
-export interface WeekFilter {
-  projectId: string | null
-  tagId: string | null
-}
+  | { kind: 'settings' }
 
 /** Prefilled values of the New sequence dialog. */
 export interface SequenceDefaults {
@@ -29,11 +24,12 @@ interface UiState {
   selectedTaskId: string | null
   /** Current local date; kept fresh by `syncToday` so views roll over at midnight. */
   today: string
-  /** First day of the week. Monday for now; becomes a setting in M6. */
-  weekStart: WeekStart
   /** Any date inside the week shown by the Week view; null = the current week. */
   weekAnchor: string | null
-  weekFilter: WeekFilter
+  /** Project / tag filter of the Week view (design 4.3). */
+  weekFilter: TaskViewFilter
+  /** Project / tag filter of the Matrix view (design 4.5). */
+  matrixFilter: TaskViewFilter
   /** Whether the Unscheduled side panel is shown in the Week view. */
   showBacklogPanel: boolean
   /** Parent task awaiting "Complete all subtasks?" confirmation (design 7.1). */
@@ -42,30 +38,35 @@ interface UiState {
   sequenceDialog: SequenceDefaults | null
   /** Task whose progress just reached its target: "Mark task as done?" (design 6). */
   markDone: Task | null
+  /** Keyboard shortcut help ("?"). */
+  shortcutsOpen: boolean
   navigate(route: Route): void
   openTask(id: string): void
   closeTask(): void
   syncToday(): void
   setWeekAnchor(date: string | null): void
-  setWeekFilter(patch: Partial<WeekFilter>): void
+  setWeekFilter(patch: Partial<TaskViewFilter>): void
+  setMatrixFilter(patch: Partial<TaskViewFilter>): void
   toggleBacklogPanel(): void
   askCompleteParent(task: Task | null): void
   openSequenceDialog(defaults?: SequenceDefaults): void
   closeSequenceDialog(): void
   askMarkDone(task: Task | null): void
+  setShortcutsOpen(open: boolean): void
 }
 
 export const useUi = create<UiState>((set, get) => ({
   route: { kind: 'today' },
   selectedTaskId: null,
   today: todayIso(),
-  weekStart: 1,
   weekAnchor: null,
-  weekFilter: { projectId: null, tagId: null },
+  weekFilter: NO_FILTER,
+  matrixFilter: NO_FILTER,
   showBacklogPanel: true,
   completeParent: null,
   sequenceDialog: null,
   markDone: null,
+  shortcutsOpen: false,
   navigate: (route) => set({ route }),
   openTask: (id) => set({ selectedTaskId: id }),
   closeTask: () => set({ selectedTaskId: null }),
@@ -75,11 +76,13 @@ export const useUi = create<UiState>((set, get) => ({
   },
   setWeekAnchor: (weekAnchor) => set({ weekAnchor }),
   setWeekFilter: (patch) => set((s) => ({ weekFilter: { ...s.weekFilter, ...patch } })),
+  setMatrixFilter: (patch) => set((s) => ({ matrixFilter: { ...s.matrixFilter, ...patch } })),
   toggleBacklogPanel: () => set((s) => ({ showBacklogPanel: !s.showBacklogPanel })),
   askCompleteParent: (completeParent) => set({ completeParent }),
   openSequenceDialog: (defaults = {}) => set({ sequenceDialog: defaults }),
   closeSequenceDialog: () => set({ sequenceDialog: null }),
-  askMarkDone: (markDone) => set({ markDone })
+  askMarkDone: (markDone) => set({ markDone }),
+  setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen })
 }))
 
 export const useToday = (): string => useUi((s) => s.today)

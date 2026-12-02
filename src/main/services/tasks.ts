@@ -16,7 +16,7 @@ import { sequenceDates, sequenceTitles } from '@shared/sequence'
 import { syncedParentStatus } from '@shared/tasks'
 import type { Db } from '../db/client'
 import { progressLogs, projects, tags, taskTags, tasks } from '../db/schema'
-import { assertProjectUsable } from './projects'
+import { assertProjectAssignable } from './projects'
 import { assertDate, newId, nowIso, requireName } from './util'
 
 type TaskRow = typeof tasks.$inferSelect
@@ -205,6 +205,22 @@ export function listOverdue(db: Db, today: string): Task[] {
   return hydrate(db, rows)
 }
 
+/**
+ * Matrix view (design 4.5): open tasks, including subtasks and recurring
+ * tasks, without a project or in an active one. Quadrants have no manual
+ * order: dated tasks come first by date (day order within a day), then the
+ * rest in backlog order.
+ */
+export function listMatrix(db: Db): Task[] {
+  const rows = selectTasks(db, and(eq(tasks.status, 'todo'), projectActive), [
+    sql`${tasks.scheduledDate} is null`,
+    asc(tasks.scheduledDate),
+    asc(tasks.dayOrder),
+    ...backlogOrdering
+  ])
+  return hydrate(db, rows)
+}
+
 /** Subtasks of a task in creation order (sequence numbering order). */
 export function listSubtasks(db: Db, parentId: string): Task[] {
   const rows = selectTasks(db, and(eq(tasks.parentId, parentId), projectNotDeleted), [
@@ -341,7 +357,7 @@ export function createTask(db: Db, input: CreateTaskInput): Task {
     // A subtask's project always follows its parent (design 3.3).
     projectId = parent.projectId
   } else if (projectId) {
-    assertProjectUsable(db, projectId)
+    assertProjectAssignable(db, projectId)
   }
   const rule = input.recurrenceRule ? recurrenceRule(input.recurrenceRule, parentId != null) : null
   if (rule && input.scheduledDate) throw new Error('Recurring tasks follow their rule and have no date')
@@ -458,7 +474,7 @@ export function updateTask(db: Db, id: string, patch: UpdateTaskInput): Task {
 
     if (patch.projectId !== undefined && patch.projectId !== current.projectId) {
       if (current.parentId) throw new Error("A subtask's project follows its parent task")
-      if (patch.projectId) assertProjectUsable(tx, patch.projectId)
+      if (patch.projectId) assertProjectAssignable(tx, patch.projectId)
       values.projectId = patch.projectId
       // Subtasks always follow their parent's project (design 3.3).
       tx.update(tasks)

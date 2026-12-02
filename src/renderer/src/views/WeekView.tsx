@@ -1,4 +1,5 @@
-import { ActionIcon, Button, Group, Select, Text, TextInput, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, Group, Text, Tooltip } from '@mantine/core'
+import { useHotkeys } from '@mantine/hooks'
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -10,39 +11,44 @@ import { useMemo, useState } from 'react'
 import { addDays, startOfWeek, weekDates } from '@shared/dates'
 import type { RecurringItem, Task } from '@shared/types'
 import { Board, BoardList, type BoardLists, type BoardMove } from '../components/Board'
+import { InlineQuickAdd } from '../components/InlineQuickAdd'
 import { PageHeader } from '../components/PageHeader'
 import { RecurringEntry } from '../components/RecurringEntry'
 import { TaskCard } from '../components/TaskCard'
-import { api, useApiMutation, useRecurring, useScheduled, useUnscheduled } from '../lib/api'
+import { TaskFilters } from '../components/TaskFilters'
+import { api, useApiMutation, useRecurring, useScheduled, useUnscheduled, useWeekStart } from '../lib/api'
 import { formatMonthDay, formatRange, formatWeekday } from '../lib/date'
-import { useLookups } from '../lib/lookups'
-import { useToday, useUi, type WeekFilter } from '../store/ui'
+import { filterDefaults, matchesFilter, type TaskViewFilter } from '../lib/filter'
+import { outsideDialogs } from '../lib/shortcuts'
+import { useToday, useUi } from '../store/ui'
 
 /** Board container id of the Unscheduled panel; day columns use their date. */
 const BACKLOG = 'backlog'
-/** `WeekFilter.projectId` value meaning "tasks without a project". */
-const NO_PROJECT = 'none'
-
-function matchesFilter(task: Task, { projectId, tagId }: WeekFilter): boolean {
-  if (projectId === NO_PROJECT ? task.projectId != null : projectId && task.projectId !== projectId) {
-    return false
-  }
-  return !tagId || task.tagIds.includes(tagId)
-}
 
 /** Week view (design 4.3): 7 day columns plus an Unscheduled panel, all drag-and-drop. */
 export function WeekView() {
   const today = useToday()
-  const weekStart = useUi((s) => s.weekStart)
+  const weekStart = useWeekStart()
   const weekAnchor = useUi((s) => s.weekAnchor)
   const filter = useUi((s) => s.weekFilter)
   const showBacklogPanel = useUi((s) => s.showBacklogPanel)
   const setWeekAnchor = useUi((s) => s.setWeekAnchor)
+  const setWeekFilter = useUi((s) => s.setWeekFilter)
   const toggleBacklogPanel = useUi((s) => s.toggleBacklogPanel)
 
   const start = startOfWeek(weekAnchor ?? today, weekStart)
   const days = useMemo(() => weekDates(start), [start])
   const isCurrentWeek = start === startOfWeek(today, weekStart)
+  /** Day column whose inline add box is open. */
+  const [addingDay, setAddingDay] = useState<string | null>(null)
+
+  useHotkeys([
+    ['arrowleft', outsideDialogs(() => setWeekAnchor(addDays(start, -7)))],
+    ['arrowright', outsideDialogs(() => setWeekAnchor(addDays(start, 7)))],
+    ['t', outsideDialogs(() => setWeekAnchor(null))],
+    // New task: today's column, or the first day when today is not shown.
+    ['n', outsideDialogs(() => setAddingDay(days.includes(today) ? today : days[0]))]
+  ])
 
   const { data: scheduled = [] } = useScheduled(days[0], days[6])
   const { data: unscheduled = [] } = useUnscheduled()
@@ -97,7 +103,7 @@ export function WeekView() {
         }
         actions={
           <>
-            <WeekFilters />
+            <TaskFilters value={filter} onChange={setWeekFilter} />
             <Group gap={4} wrap="nowrap">
               <ActionIcon
                 variant="default"
@@ -152,6 +158,8 @@ export function WeekView() {
                 today={today}
                 filter={filter}
                 recurring={recurringByDay.get(date) ?? NO_ITEMS}
+                adding={addingDay === date}
+                setAdding={(on) => setAddingDay(on ? date : null)}
               />
             ))}
           </div>
@@ -194,12 +202,13 @@ const NO_ITEMS: RecurringItem[] = []
 interface DayColumnProps {
   date: string
   today: string
-  filter: WeekFilter
+  filter: TaskViewFilter
   recurring: RecurringItem[]
+  adding: boolean
+  setAdding(on: boolean): void
 }
 
-function DayColumn({ date, today, filter, recurring }: DayColumnProps) {
-  const [adding, setAdding] = useState(false)
+function DayColumn({ date, today, filter, recurring, adding, setAdding }: DayColumnProps) {
   return (
     <div className="week-col" data-today={date === today || undefined} data-past={date < today || undefined}>
       <Group justify="space-between" wrap="nowrap" className="week-col-header">
@@ -216,12 +225,18 @@ function DayColumn({ date, today, filter, recurring }: DayColumnProps) {
           color="gray"
           size="sm"
           aria-label={`Add a task on ${formatMonthDay(date)}`}
-          onClick={() => setAdding((v) => !v)}
+          onClick={() => setAdding(!adding)}
         >
           <IconPlus size={14} />
         </ActionIcon>
       </Group>
-      {adding && <ColumnQuickAdd date={date} filter={filter} onClose={() => setAdding(false)} />}
+      {adding && (
+        // New tasks inherit the active project / tag filter (decision 13).
+        <InlineQuickAdd
+          defaults={{ scheduledDate: date, ...filterDefaults(filter) }}
+          onClose={() => setAdding(false)}
+        />
+      )}
       <div className="week-col-body">
         {recurring.length > 0 && (
           <div className="week-col-recurring">
@@ -233,67 +248,5 @@ function DayColumn({ date, today, filter, recurring }: DayColumnProps) {
         <BoardList id={date} className="week-col-list" renderItem={(task) => <TaskCard task={task} />} />
       </div>
     </div>
-  )
-}
-
-/** Inline "add task on this day"; new tasks inherit the active project / tag filter. */
-function ColumnQuickAdd({ date, filter, onClose }: { date: string; filter: WeekFilter; onClose(): void }) {
-  const [title, setTitle] = useState('')
-  const create = useApiMutation(api.tasks.create, { onSuccess: () => setTitle('') })
-  const submit = () => {
-    if (!title.trim()) return onClose()
-    create.mutate({
-      title,
-      scheduledDate: date,
-      projectId: filter.projectId && filter.projectId !== NO_PROJECT ? filter.projectId : null,
-      tagIds: filter.tagId ? [filter.tagId] : []
-    })
-  }
-  return (
-    <TextInput
-      size="xs"
-      mx={6}
-      mb={6}
-      autoFocus
-      placeholder="New task…"
-      value={title}
-      onChange={(e) => setTitle(e.currentTarget.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') submit()
-        if (e.key === 'Escape') onClose()
-      }}
-      onBlur={() => !title.trim() && onClose()}
-    />
-  )
-}
-
-function WeekFilters() {
-  const { projects, tags } = useLookups()
-  const filter = useUi((s) => s.weekFilter)
-  const setWeekFilter = useUi((s) => s.setWeekFilter)
-  return (
-    <>
-      <Select
-        w={170}
-        placeholder="All projects"
-        clearable
-        searchable
-        data={[
-          { value: NO_PROJECT, label: 'No project' },
-          ...projects.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))
-        ]}
-        value={filter.projectId}
-        onChange={(projectId) => setWeekFilter({ projectId })}
-      />
-      <Select
-        w={150}
-        placeholder="All tags"
-        clearable
-        searchable
-        data={tags.map((t) => ({ value: t.id, label: t.name }))}
-        value={filter.tagId}
-        onChange={(tagId) => setWeekFilter({ tagId })}
-      />
-    </>
   )
 }
